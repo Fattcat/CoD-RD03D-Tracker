@@ -17,6 +17,7 @@
 | **TFT Display** | `MOSI` / `SDI` | `GPIO23` | SPI data line (`TFT_MOSI`) |
 | **TFT Display** | `MISO` / `SDO` | `GPIO19` | SPI data line (`TFT_MISO`) |
 | **TFT Display** | `SCK` / `SCLK` | `GPIO18` | SPI clock line (`TFT_SCLK`) |
+| **TFT Display** | `LED` | `3V` | Back Light (`LED`) |
 | **TFT Display** | `CS` | `GPIO15` | Display Chip Select (`TFT_CS`) |
 | **TFT Display** | `DC` / `RS` | `GPIO2` | Data / Command (`TFT_DC`) |
 | **TFT Display** | `RST` | `GPIO4` | Display Reset (`TFT_RST`) |
