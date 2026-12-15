@@ -4,6 +4,15 @@
   <img src="https://visitor-badge.laobi.icu/badge?page_id=Fattcat/CoD-RD03D-Tracker" alt="Visitors"/>
 </p>
 
+- how it looks like
+<p align="center">
+  <a href="Img1.jpg">
+    <img src="obrazky/Img1.jpg" alt="rd03d demo on tft with 1 person tracking" height="550" />
+  </a>
+  <br/>
+  <em>click for full resolution</em>
+</p>
+
 - pls give me a star on this repo
 
 # devices
