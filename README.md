@@ -7,7 +7,7 @@
 - how it looks like
 <p align="center">
   <a href="Img1.jpg">
-    <img src="obrazky/Img1.jpg" alt="rd03d demo on tft with 1 person tracking" height="550" />
+    <img src="Img1.jpg" alt="rd03d demo on tft with 1 person tracking" height="550" />
   </a>
   <br/>
   <em>click for full resolution</em>
