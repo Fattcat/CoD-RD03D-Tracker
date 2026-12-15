@@ -1,4 +1,9 @@
 # CoD-RD03D-Tracker
+
+<p align="center">
+  <img src="https://visitor-badge.laobi.icu/badge?page_id=Fattcat/CoD-RD03D-Tracker" alt="Visitors"/>
+</p>
+
 - pls give me a star on this repo
 
 # devices
