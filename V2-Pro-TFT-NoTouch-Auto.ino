@@ -1,11 +1,11 @@
 /*
- * ESP32 + RD-03D + ILI9341 - Stabilný radar (v7)
+ * ESP32 + RD-03D + ILI9341 - Stabilný radar (v8)
  *
- * ZMENY v7:
- *   - ODSTRÁNENÉ WiFi a Web server (úspora pamäte)
- *   - Pridaná retry logika pre inicializáciu displeja
- *   - Lepšie debug výpisy
- *   - Stabilnejší beh
+ * ZMENY v8:
+ *   - Pridaná rýchlosť v km/h
+ *   - Zobrazenie pri každom cieli (label)
+ *   - Zobrazenie v HUD paneli vpravo
+ *   - Zobrazenie v header paneli T1-T3
  */
 
 #include <Arduino.h>
@@ -18,7 +18,6 @@
 #define RADAR_AUTO_MULTI  1
 #define USE_TOUCH         1
 
-// Hardware piny
 static constexpr int      RADAR_RX_PIN = 16;
 static constexpr int      RADAR_TX_PIN = 17;
 static constexpr uint32_t RADAR_BAUD   = 256000;
@@ -27,7 +26,6 @@ static constexpr uint32_t RADAR_BAUD   = 256000;
 static constexpr int BOOT_PIN = 0;
 #endif
 
-// Radar parametre
 static constexpr float    SENSOR_MAX_M       = 8.0f;
 static constexpr float    FOV_HALF_DEG       = 60.0f;
 #define MIRROR_X 0
@@ -47,7 +45,6 @@ static constexpr uint32_t BOOT_CHECK_MS = 3500;
 static bool     bootCheckDone = false;
 static bool     linkOkAtBoot  = false;
 
-// Layout (landscape 320x240)
 static constexpr int   SCR_W = 320, SCR_H = 240, BAR_H = USE_TOUCH ? 52 : 44;
 static constexpr int   SPR_W = SCR_W, SPR_H = SCR_H - BAR_H;
 static constexpr int   OX = SPR_W / 2, OY = SPR_H - 3;
@@ -135,6 +132,11 @@ static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 
 static inline float deg2rad(float d) {
   return d * 0.01745329252f;
+}
+
+// NOVÁ FUNKCIA: Prevod mm/s -> km/h
+static inline float mmsToKmh(float mms) {
+  return mms / 1000.f * 3.6f;
 }
 
 static uint16_t colT(int i, float f) {
@@ -442,8 +444,9 @@ static void markerPosIdx(int idx, float rng, int& px, int& py, bool& clamp, floa
 
 static void drawTargets(float rng, uint32_t now) {
   const float s = R_PX / rng;
-  char lb[16];
+  char lb[24];
 
+  // 1. prechod: cestičky
   for (int i = 0; i < MAX_TARGETS; i++) {
     Track& k = tracks[i];
     if (!k.active || k.tn == 0) continue;
@@ -467,6 +470,7 @@ static void drawTargets(float rng, uint32_t now) {
     }
   }
 
+  // 2. prechod: značky, šípky, popisky
   for (int i = 0; i < MAX_TARGETS; i++) {
     Track& k = tracks[i];
     if (!k.active) continue;
@@ -476,6 +480,9 @@ static void drawTargets(float rng, uint32_t now) {
 
     int px, py; bool clamp; float dist;
     markerPosIdx(i, rng, px, py, clamp, dist);
+
+    // ZMENA v8: Výpočet rýchlosti v km/h
+    float kmh = mmsToKmh(hypotf(k.vx, k.vy));
 
     if (live && !clamp) {
       spr.fillCircle(px, py, 5, colT(i, 1.f));
@@ -498,7 +505,13 @@ static void drawTargets(float rng, uint32_t now) {
       }
     }
     
-    snprintf(lb, sizeof(lb), "%d %.1fm", i + 1, dist);
+    // ZMENA v8: Label s rýchlosťou v km/h
+    if (live) {
+      snprintf(lb, sizeof(lb), "%d %.1fm %.0fkm/h", i + 1, dist, kmh);
+    } else {
+      snprintf(lb, sizeof(lb), "%d %.1fm %.0fkm/h~", i + 1, dist, kmh);
+    }
+    
     int tw = spr.textWidth(lb, 1);
     int th = 8;
     uint16_t textCol = live ? colTL(i) : colT(i, 0.7f * hold);
@@ -511,7 +524,7 @@ static void drawTargets(float rng, uint32_t now) {
 }
 
 static void drawHud(uint32_t now, int fps, float radarHz) {
-  char b[24];
+  char b[32];
   spr.setTextDatum(TL_DATUM);
   spr.setTextColor(rgb(0, 200, 80));
   snprintf(b, sizeof(b), "RNG %.1fm", rangeDispM);   spr.drawString(b, 2, SPR_H - 34, 1);
@@ -525,7 +538,13 @@ static void drawHud(uint32_t now, int fps, float radarHz) {
     Track& k = tracks[i];
     if (!k.active) continue;
     int bearing = (int)lroundf(atan2f(k.dx, k.dy) * 57.2957795f);
-    snprintf(b, sizeof(b), "T%d %.1fm %+d%s", i + 1, hypotf(k.dx, k.dy) / 1000.f, bearing, k.live ? "" : "~");
+    float kmh = mmsToKmh(hypotf(k.vx, k.vy));  // ZMENA v8: rýchlosť
+    snprintf(b, sizeof(b), "T%d %.1fm %+d %s%.0fkm/h", 
+             i + 1, 
+             hypotf(k.dx, k.dy) / 1000.f, 
+             bearing, 
+             k.live ? "" : "~",
+             kmh);
     spr.setTextColor(k.live ? colTL(i) : colT(i, 0.7f));
     spr.setTextDatum(TR_DATUM);
     spr.drawString(b, SPR_W - 2, SPR_H - 34 + line * 10, 1);
@@ -571,9 +590,10 @@ static void drawHeader() {
   for (int i = 0; i < MAX_TARGETS; i++) {
     const Track& k = tracks[i];
     uint16_t c1, c2;
+    float kmh = mmsToKmh(hypotf(k.vx, k.vy));  // ZMENA v8: rýchlosť
     if (k.active) {
       snprintf(l1, sizeof(l1), "T%d  %.1fm%s", i + 1, hypotf(k.dx, k.dy) / 1000.f, k.live ? "" : " ~");
-      snprintf(l2, sizeof(l2), "x%+.2f y%.2f", k.dx / 1000.f, k.dy / 1000.f);
+      snprintf(l2, sizeof(l2), "%.0fkm/h x%+.2f y%.2f", kmh, k.dx / 1000.f, k.dy / 1000.f);
       c1 = k.live ? colTL(i) : colT(i, 0.7f);
       c2 = colT(i, 0.8f);
     } else {
@@ -660,21 +680,19 @@ static void printHelp() {
 // ======================= SETUP =======================
 void setup() {
   Serial.begin(115200);
-  Serial.println("\n# RD-03D Radar v7 - Stabilny bez WiFi");
+  Serial.println("\n# RD-03D Radar v8 - s rychlostou v km/h");
   delay(1000);
   
 #if USE_TOUCH
   pinMode(BOOT_PIN, INPUT_PULLUP);
 #endif
 
-  // Inicializácia displeja s retry logikou
   Serial.println("# Inicializujem displej...");
   tft.init();
   tft.setRotation(1);
   tft.fillScreen(TFT_BLACK);
   Serial.println("# Displej inicializovany");
 
-  // Načítanie preferencií
   prefs.begin("radar", false);
   autoMode = prefs.getBool("auto", true);
   fixedIdx = prefs.getUChar("idx", 1);
@@ -691,7 +709,6 @@ void setup() {
   }
 #endif
 
-  // Sprite
   spr.setColorDepth(8);
   if (!spr.createSprite(SPR_W, SPR_H)) {
     Serial.printf("!! Sprite alloc FAILED, max block=%u\n", ESP.getMaxAllocHeap());
@@ -701,7 +718,6 @@ void setup() {
   }
   Serial.printf("# Sprite OK, free heap=%u, max block=%u\n", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
-  // Radar UART
   Serial2.setRxBufferSize(1024);
   Serial2.begin(RADAR_BAUD, SERIAL_8N1, RADAR_RX_PIN, RADAR_TX_PIN);
   Serial.printf("# Radar UART: RX=%d TX=%d baud=%d\n", RADAR_RX_PIN, RADAR_TX_PIN, RADAR_BAUD);
@@ -730,12 +746,10 @@ void loop() {
 
   uint32_t now = millis();
 
-  // Radar data
   while (Serial2.available()) {
     radarFeed((uint8_t)Serial2.read());
   }
 
-  // Serial commands
   while (Serial.available()) {
     char c = (char)Serial.read();
     if (c == 'c') {
@@ -755,7 +769,6 @@ void loop() {
     }
   }
 
-  // Signal check
   signalOk = lastFrameMs != 0 && (now - lastFrameMs) < SIGNAL_TIMEOUT_MS;
 
 #if RADAR_AUTO_MULTI
@@ -804,7 +817,6 @@ void loop() {
     }
   }
 
-  // Rendering
   if (now - lastDraw >= FRAME_MS) {
     float dt = (now - lastDraw) / 1000.f;
     if (dt > 0.2f) dt = 0.2f;
@@ -820,13 +832,11 @@ void loop() {
     fpsCount++;
   }
 
-  // Header
   if (barDirty || (!USE_TOUCH && now - lastHdr >= 200)) {
     lastHdr = now;
     drawHeader();
   }
 
-  // Stats
   if (now - lastStat >= 2000) {
     float dt = (now - lastStat) / 1000.f;
     fps = (int)lroundf(fpsCount / dt);
