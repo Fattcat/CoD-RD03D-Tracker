@@ -1,8 +1,12 @@
 # CoD-RD03D-Tracker
+- pls give me a star on this repo
+
 # devices
 - TFT 2.8" ili9341 240x320px with touch
 - esp-wroom32U that board with 5V pin
 - RD03D 24GHz
+
+### upload V2 cuz it is 100% good working as expected
 
 # connection
 
